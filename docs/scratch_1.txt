@@ -1,0 +1,546 @@
+# Morale-Based Military Command System
+
+## Morale System Architecture
+
+### 1. Morale State Model
+```java
+public class MoraleSystem {
+    
+    public enum MoraleLevel {
+        BROKEN(0, 20),      // Desertion, panic, route
+        SHAKEN(20, 40),     // Reluctant, slow to obey
+        STEADY(40, 60),     // Normal performance
+        CONFIDENT(60, 80),  // Eager, follows orders well
+        HEROIC(80, 100);    // Exceptional courage, initiative
+        
+        private final int minValue, maxValue;
+    }
+    
+    public enum MoraleModifier {
+        // Positive modifiers
+        VICTORY_BONUS(+15),
+        COMMANDER_PRESENCE(+10),
+        ALLIED_SUPPORT(+8),
+        SUPERIOR_EQUIPMENT(+5),
+        DEFENSIVE_POSITION(+7),
+        
+        // Negative modifiers  
+        HEAVY_CASUALTIES(-20),
+        COMMANDER_DEATH(-25),
+        FLANKED(-15),
+        OUTNUMBERED(-10),
+        WITNESSING_ROUT(-12);
+        
+        private final int value;
+    }
+}
+```
+
+### 2. Enhanced Troop Agent with Morale
+```java
+@Agent
+public class MoraleTroopAgent extends TroopAgent {
+    
+    @Belief
+    protected MoraleState currentMorale;
+    
+    @Belief
+    protected CommanderRelationship commanderTrust;
+    
+    @Belief
+    protected List<MoraleEvent> recentEvents;
+    
+    @Belief
+    protected CombatStress stressLevel;
+    
+    public static class MoraleState {
+        private int moraleValue;           // 0-100
+        private MoraleLevel level;
+        private boolean isWavering;        // about to change level
+        private long lastMoraleCheck;
+        private Map<MoraleModifier, Integer> activeModifiers;
+        
+        // Morale affects everything
+        public double getObedienceChance() {
+            return switch(level) {
+                case BROKEN -> 0.1;     // 10% chance to follow orders
+                case SHAKEN -> 0.4;     // 40% chance
+                case STEADY -> 0.8;     // 80% chance  
+                case CONFIDENT -> 0.95; // 95% chance
+                case HEROIC -> 1.0;     // Always follows + takes initiative
+            };
+        }
+        
+        public double getCombatEffectiveness() {
+            return switch(level) {
+                case BROKEN -> 0.2;     // 20% combat effectiveness
+                case SHAKEN -> 0.6;     // 60% effectiveness
+                case STEADY -> 1.0;     // Normal effectiveness
+                case CONFIDENT -> 1.2;  // 120% effectiveness
+                case HEROIC -> 1.5;     // 150% effectiveness
+            };
+        }
+        
+        public boolean willDesertion() {
+            return level == MoraleLevel.BROKEN && 
+                   Math.random() < 0.3; // 30% chance per turn
+        }
+    }
+    
+    // Morale-influenced goals
+    @Goal
+    public class SelfPreservationGoal {
+        // Stronger when morale is low
+        private double priority;
+        
+        public SelfPreservationGoal(MoraleLevel morale) {
+            this.priority = switch(morale) {
+                case BROKEN -> 1.0;   // Highest priority
+                case SHAKEN -> 0.7;
+                case STEADY -> 0.3;
+                case CONFIDENT -> 0.1;
+                case HEROIC -> 0.0;   // No self-preservation
+            };
+        }
+    }
+    
+    @Goal 
+    public class FollowOrdersGoal {
+        private CommanderOrder order;
+        private double obedienceModifier;
+        
+        public FollowOrdersGoal(CommanderOrder order, MoraleLevel morale) {
+            this.order = order;
+            this.obedienceModifier = currentMorale.getObedienceChance();
+        }
+    }
+    
+    @Goal
+    public class HeroicActionGoal {
+        // Only available at high morale
+        private HeroicAction actionType;
+        
+        public boolean isAvailable() {
+            return currentMorale.level == MoraleLevel.HEROIC;
+        }
+    }
+}
+```
+
+### 3. Order Processing with Morale
+```java
+@Plan(trigger = @Trigger(factadded = "commander_order"))
+public class MoraleBasedOrderPlan {
+    
+    public void body() {
+        CommanderOrder order = getReceivedOrder();
+        
+        // Check if we'll follow the order based on morale
+        boolean willObey = decideMoraleResponse(order);
+        
+        if (!willObey) {
+            handleDisobedience(order);
+            return;
+        }
+        
+        // Modify execution based on morale
+        ModifiedExecution execution = modifyExecutionByMorale(order);
+        
+        // Execute with morale-adjusted parameters
+        executeOrder(execution);
+        
+        // Update morale based on execution results
+        updateMoraleAfterExecution(execution);
+    }
+    
+    private boolean decideMoraleResponse(CommanderOrder order) {
+        double obedienceChance = currentMorale.getObedienceChance();
+        
+        // Modify based on order difficulty/danger
+        if (order.isDangerous()) {
+            obedienceChance *= 0.7; // Less likely to follow dangerous orders
+        }
+        
+        if (order.isSuicidal()) {
+            obedienceChance *= 0.2; // Much less likely
+        }
+        
+        // Commander relationship affects obedience
+        obedienceChance *= commanderTrust.getTrustModifier();
+        
+        return Math.random() < obedienceChance;
+    }
+    
+    private void handleDisobedience(CommanderOrder order) {
+        switch(currentMorale.level) {
+            case BROKEN:
+                // Panic behaviors
+                if (Math.random() < 0.3) {
+                    executePanicAction(); // Desertion, rout
+                } else {
+                    executeDefensiveAction(); // Turtle up, hide
+                }
+                break;
+                
+            case SHAKEN:
+                // Reluctant compliance or delay
+                if (Math.random() < 0.5) {
+                    delayExecution(order); // Execute later, poorly
+                } else {
+                    requestSupport(order); // Ask for help/reinforcement
+                }
+                break;
+        }
+        
+        // Notify commander of disobedience
+        notifyCommanderOfDisobedience(order);
+    }
+}
+```
+
+### 4. Morale Events and Reactions
+```java
+@Plan(trigger = @Trigger(factadded = "morale_event"))
+public class MoraleReactionPlan {
+    
+    public void body() {
+        MoraleEvent event = getMoraleEvent();
+        
+        // Calculate morale impact
+        int moraleChange = calculateMoraleImpact(event);
+        
+        // Apply morale change
+        updateMorale(moraleChange);
+        
+        // Trigger appropriate reactions
+        reactToMoraleChange(event);
+        
+        // Spread morale effects to nearby troops
+        spreadMoraleEffect(event);
+    }
+    
+    private void reactToMoraleChange(MoraleEvent event) {
+        MoraleLevel newLevel = currentMorale.level;
+        
+        switch(event.getType()) {
+            case COMMANDER_KILLED:
+                if (newLevel == MoraleLevel.BROKEN) {
+                    // Panic and scatter
+                    triggerPanicResponse();
+                } else if (newLevel == MoraleLevel.SHAKEN) {
+                    // Seek new leadership
+                    seekNewCommander();
+                }
+                break;
+                
+            case HEAVY_CASUALTIES:
+                if (newLevel <= MoraleLevel.SHAKEN) {
+                    // Consider retreat
+                    evaluateRetreatOptions();
+                }
+                break;
+                
+            case ALLIED_VICTORY:
+                if (newLevel >= MoraleLevel.CONFIDENT) {
+                    // Become more aggressive
+                    increaseCombatAggression();
+                }
+                break;
+                
+            case FLANKED:
+                // Panic level varies by morale
+                if (newLevel == MoraleLevel.BROKEN) {
+                    attemptBreakout();
+                } else {
+                    reformDefensivePosition();
+                }
+                break;
+        }
+    }
+    
+    private void spreadMoraleEffect(MoraleEvent event) {
+        // Morale effects spread to nearby troops
+        List<TroopAgent> nearbyTroops = getNearbyAlliedTroops();
+        
+        for (TroopAgent ally : nearbyTroops) {
+            // Reduce effect with distance
+            double effectStrength = calculateDistanceModifier(ally);
+            
+            // Some events spread more than others
+            if (event.isContagious()) {
+                effectStrength *= event.getContagionFactor();
+                
+                // Send morale event to ally
+                sendMessage(ally, new MoraleContagionMessage(event, effectStrength));
+            }
+        }
+    }
+}
+```
+
+### 5. Commander's Morale Management
+```java
+@Agent
+public class MoraleAwareCommander extends CommanderAgent {
+    
+    @Belief
+    private Map<TroopAgent, MoraleProfile> troopMoraleProfiles;
+    
+    @Belief
+    private MoraleManagementStrategy currentStrategy;
+    
+    @Goal
+    public class MaintainTroopMoraleGoal {
+        private int targetMoraleLevel = 60; // Keep troops at 'Confident' level
+    }
+    
+    @Goal
+    public class RespondToMoraleCrisisGoal {
+        private List<TroopAgent> crisisTroops;
+        private CrisisType crisisType;
+    }
+    
+    @Plan(trigger = @Trigger(goals = MaintainTroopMoraleGoal.class))
+    public class MoraleManagementPlan {
+        
+        public void body() {
+            // Monitor all troop morale levels
+            assessTroopMorale();
+            
+            // Identify morale problems before they become critical
+            List<TroopAgent> atRiskTroops = identifyAtRiskTroops();
+            
+            // Take preventive actions
+            for (TroopAgent troop : atRiskTroops) {
+                implementMoraleBoost(troop);
+            }
+            
+            // Adjust tactical plans based on current morale
+            adaptTacticsToMorale();
+        }
+        
+        private void implementMoraleBoost(TroopAgent troop) {
+            MoraleProfile profile = troopMoraleProfiles.get(troop);
+            
+            // Choose appropriate morale boost action
+            if (profile.respondsToPresence()) {
+                moveCloserToTroop(troop); // Commander presence bonus
+            }
+            
+            if (profile.needsSupport()) {
+                assignSupportTroop(troop); // Give them backup
+            }
+            
+            if (profile.needsVictory()) {
+                assignEasyTarget(troop); // Give them a winnable fight
+            }
+            
+            if (profile.needsRest()) {
+                pullBackFromFrontline(troop); // Temporary respite
+            }
+        }
+    }
+    
+    @Plan(trigger = @Trigger(goals = RespondToMoraleCrisisGoal.class))
+    public class MoraleCrisisPlan {
+        
+        public void body() {
+            RespondToMoraleCrisisGoal crisis = (RespondToMoraleCrisisGoal) getReason();
+            
+            switch(crisis.crisisType) {
+                case MASS_DESERTION:
+                    handleMassDesertion(crisis.crisisTroops);
+                    break;
+                    
+                case COMMANDER_DEATH:
+                    handleLeadershipCrisis();
+                    break;
+                    
+                case TACTICAL_DISASTER:
+                    handleTacticalRecovery(crisis.crisisTroops);
+                    break;
+                    
+                case SUPPLY_SHORTAGE:
+                    handleSupplyCrisis();
+                    break;
+            }
+        }
+        
+        private void handleMassDesertion(List<TroopAgent> desertingTroops) {
+            // Emergency morale restoration
+            
+            // Rally remaining loyal troops
+            List<TroopAgent> loyalTroops = identifyLoyalTroops();
+            sendRallyingMessage(loyalTroops);
+            
+            // Reposition to cover gaps left by deserters
+            redistributeTroops(loyalTroops);
+            
+            // Try to prevent more desertions
+            implementEmergencyMoraleBoosts();
+            
+            // Consider tactical retreat if too many desert
+            if (getDeserterPercentage() > 0.4) {
+                considerTacticalWithdrawal();
+            }
+        }
+    }
+}
+```
+
+### 6. Heroic Actions System
+```java
+public class HeroicActionsSystem {
+    
+    public enum HeroicActionType {
+        LAST_STAND,           // Fight to the death, boost nearby allies
+        CHARGE_LEADERSHIP,    // Lead dangerous charge, inspire others
+        SACRIFICE_PLAY,       // Sacrifice unit to save others
+        RALLY_BROKEN_TROOPS,  // Restore morale to routing allies
+        DESPERATE_ASSAULT     // All-out attack with damage bonus
+    }
+    
+    @Plan(trigger = @Trigger(goals = HeroicActionGoal.class))
+    public class HeroicActionPlan {
+        
+        public void body() {
+            // Only available at heroic morale level
+            if (currentMorale.level != MoraleLevel.HEROIC) {
+                return;
+            }
+            
+            HeroicActionType action = selectHeroicAction();
+            
+            switch(action) {
+                case LAST_STAND:
+                    executeLastStand();
+                    break;
+                    
+                case CHARGE_LEADERSHIP:
+                    leadHeroicCharge();
+                    break;
+                    
+                case RALLY_BROKEN_TROOPS:
+                    rallyBrokenAllies();
+                    break;
+            }
+            
+            // Heroic actions always affect nearby troops
+            inspireSurroundingTroops(action);
+        }
+        
+        private void executeLastStand() {
+            // Refuse to retreat, fight with increased effectiveness
+            setCombatEffectiveness(2.0); // Double combat power
+            setRetreatPrevention(true);   // Cannot be ordered to retreat
+            
+            // Boost nearby allied morale
+            List<TroopAgent> allies = getNearbyAllies();
+            for (TroopAgent ally : allies) {
+                ally.receiveMoraleBoost(MoraleModifier.INSPIRED_BY_HEROISM, +10);
+            }
+            
+            // Send heroic message
+            broadcastMessage(new HeroicActionMessage(LAST_STAND, getPosition()));
+        }
+        
+        private void rallyBrokenAllies() {
+            // Find broken/shaken nearby troops
+            List<TroopAgent> brokenTroops = getNearbyBrokenTroops();
+            
+            for (TroopAgent broken : brokenTroops) {
+                // Attempt to restore their morale
+                sendMessage(broken, new RallyMessage(this, +20)); // Major morale boost
+                
+                // If successful, they may resume fighting
+                if (broken.attemptRally()) {
+                    // Success! They're back in the fight
+                    logHeroicRally(broken);
+                }
+            }
+        }
+    }
+}
+```
+
+### 7. Dynamic Order Adaptation
+```java
+public class AdaptiveOrderSystem {
+    
+    @Plan(trigger = @Trigger(factchanged = "troop_morale_levels"))
+    public class AdaptOrdersToPlan {
+        
+        public void body() {
+            // Get current morale distribution
+            Map<MoraleLevel, List<TroopAgent>> moraleDistribution = 
+                categorizeTroopsByMorale();
+            
+            // Adapt orders to current morale state
+            adaptOrdersToMoraleState(moraleDistribution);
+        }
+        
+        private void adaptOrdersToMoraleState(Map<MoraleLevel, List<TroopAgent>> distribution) {
+            
+            // If many troops are shaken/broken
+            if (getLowMoralePercentage() > 0.3) {
+                // Switch to defensive strategy
+                issueDefensiveOrders();
+                
+                // Pull back vulnerable units
+                withdrawLowMoraleTroops();
+                
+                // Focus on morale restoration
+                prioritizeMoraleBoostActions();
+            }
+            
+            // If many troops are confident/heroic
+            else if (getHighMoralePercentage() > 0.6) {
+                // Switch to aggressive strategy
+                issueAgressiveOrders();
+                
+                // Use heroic troops for dangerous missions
+                assignDangerousMissions(distribution.get(MoraleLevel.HEROIC));
+                
+                // Press the advantage
+                escalateAttacks();
+            }
+            
+            // Mixed morale situation
+            else {
+                // Use high morale troops to support low morale ones
+                pairHighWithLowMoraleTroops();
+                
+                // Gradual pressure tactics
+                useGradualPressureStrategy();
+            }
+        }
+    }
+}
+```
+
+## Key Morale Mechanics
+
+### 1. **Cascading Morale Effects**
+- Commander death → -25 morale to all troops
+- Witnessing desertion → -10 morale to nearby troops  
+- Heroic action → +10 morale to nearby troops
+- Victory → +15 morale to all troops
+
+### 2. **Dynamic Order Compliance**
+- Broken troops: 10% chance to follow orders
+- Shaken troops: 40% chance, may delay execution
+- Heroic troops: 100% compliance + initiative
+
+### 3. **Realistic Military Behaviors**
+- **Desertion**: Troops abandon position when morale breaks
+- **Hesitation**: Shaken troops execute orders slowly/poorly
+- **Initiative**: Heroic troops take beneficial actions without orders
+- **Rallying**: High morale troops can restore broken units
+
+### 4. **Commander Adaptation**
+- Monitor troop morale constantly
+- Adjust tactics based on current morale state
+- Implement emergency morale management
+- Balance risk vs reward based on troop psychology
+
+This system creates authentic military dynamics where morale becomes a crucial tactical resource that commanders must actively manage!

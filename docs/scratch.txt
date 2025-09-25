@@ -1,0 +1,40 @@
+Overview
+
+Ambient
+|
+> Grid 2d
+
+Agents
+
+dados em comum tropas
+|
+> quantidade de tropas
+|
+> tipo de tropa
+
+
+Comandante
+|
+> Ordena como as tropas devem se mover
+
+Tropas corpo a corpo
+|
+> Eliminar o inimigo
+|
+> Defender a base
+
+Tropas a distância
+|
+> Eliminar o inimigo
+|
+> Defender a base
+
+
+Inimigos Chefe
+
+Beliefs
+
+Goals
+
+Plans
+
