@@ -14,6 +14,8 @@ public class Enums {
         Attack,
         Defend,
         Retreat,
+        Advance,
+        HoldPosition,
     }
 
 }

@@ -6,26 +6,38 @@ plugins {
 group = "org.example"
 version = "1.0-SNAPSHOT"
 
-val jadex_version = "4.0.241"
+val jadex_version = "4.0.267"
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(11)) // Jadex 4.x needs Java 11
+        languageVersion.set(JavaLanguageVersion.of(11))
     }
 }
 
 repositories {
     mavenCentral()
-    maven("https://www.activecomponents.org/maven2") // official Jadex repo
+    maven {
+        url = uri("https://oss.sonatype.org/content/repositories/snapshots/")
+        mavenContent {
+            snapshotsOnly()
+        }
+    }
+    maven {
+        url = uri("https://repo.maven.apache.org/maven2/")
+    }
 }
 
 dependencies {
-    // Core Jadex runtime + tools
-    implementation("org.activecomponents.jadex:jadex-commons:$jadex_version")
-    implementation("org.activecomponents.jadex:jadex-bridge:$jadex_version")
-    implementation("org.activecomponents.jadex:jadex-kernel-bdiv3:$jadex_version")
-    implementation("org.activecomponents.jadex:jadex-micro:$jadex_version")
-    implementation("org.activecomponents.jadex:jadex-tools:$jadex_version")
+    // Jadex 4 - Use distribution-standard which includes all necessary modules
+    implementation("org.activecomponents.jadex:jadex-distribution-standard:${jadex_version}")
+
+    // Explicitly add BDI kernel for BDI agents
+    implementation("org.activecomponents.jadex:jadex-kernel-bdiv3:${jadex_version}")
+
+    // Or use individual modules if you prefer:
+    // implementation("org.activecomponents.jadex:jadex-platform-base:${jadex_version}")
+    // implementation("org.activecomponents.jadex:jadex-kernel-bdiv3:${jadex_version}")
+    // implementation("org.activecomponents.jadex:jadex-kernel-micro:${jadex_version}")
 
     // Logging
     implementation("org.slf4j:slf4j-simple:2.0.16")
@@ -37,8 +49,7 @@ dependencies {
 }
 
 application {
-    // Your main class
-    mainClass.set("org.bloodwar.military.MilitarySimulationMain")
+    mainClass.set("org.bloodwar.Main")
 }
 
 tasks.test {

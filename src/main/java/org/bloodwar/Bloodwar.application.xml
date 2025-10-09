@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<applicationtype xmlns="http://www.activecomponents.org/jadex-application"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="http://www.activecomponents.org/jadex-application
+	                    http://www.activecomponents.org/jadex-application-${jadex_build_version}.xsd"
+                 name="BloodWar" package="org.bloodwar">
+
+    <componenttypes>
+        <componenttype name="Commander" filename="org/bloodwar/military/agents/commander/CommanderAgent.class"/>
+        <componenttype name="Troop" filename="org/bloodwar/military/agents/troop/TroopAgent.class"/>
+    </componenttypes>
+
+    <configurations>
+        <configuration name="Two commanders battle">
+            <components>
+                <component type="Commander" number="2"/>
+                <component type="Troop" number="4"/>
+            </components>
+        </configuration>
+        <configuration name="Single commander">
+            <components>
+                <component type="Commander"/>
+                <component type="Troop" number="2"/>
+            </components>
+        </configuration>
+        <configuration name="Large battle">
+            <components>
+                <component type="Commander" number="2"/>
+                <component type="Troop" number="10"/>
+            </components>
+        </configuration>
+    </configurations>
+
+</applicationtype>
